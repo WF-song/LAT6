@@ -1,0 +1,237 @@
+mkdir rawdata
+time qiime tools import \
+  --type 'SampleData[SequencesWithQuality]' \
+  --input-path rawdata1.txt \
+  --output-path /data/songwff/LAT6/rawdata/bacteria_seqs.qza \
+  --input-format SingleEndFastqManifestPhred33V2
+
+time qiime demux summarize \
+   --i-data /data/songwff/LAT6/rawdata/bacteria_seqs.qza \
+   --o-visualization /data/songwff/LAT6/rawdata/bacteria_seqs.qzv
+
+mkdir denois
+time qiime dada2 denoise-single \
+--i-demultiplexed-seqs rawdata/bacteria_seqs.qza \
+--p-trim-left 0 \
+--p-trunc-len 0 \
+--o-table /data/songwff/LAT6/denois/table.qza \
+--o-representative-sequences /data/songwff/LAT6/denois/rep-seqs.qza \
+--o-denoising-stats /data/songwff/LAT6/denois/denoising-stats.qza 
+
+time qiime feature-table filter-features \
+  --i-table /data/songwff/LAT6/denois/table.qza \
+  --p-min-samples 1 \
+  --o-filtered-table /data/songwff/LAT6/denois/filtered-table.qza
+
+time qiime feature-table summarize \
+  --i-table /data/songwff/LAT6/denois/filtered-table.qza \
+  --o-visualization /data/songwff/LAT6/denois/filtered-table.qzv \
+  --m-sample-metadata-file metadata.txt
+
+time qiime feature-table filter-seqs \
+  --i-data /data/songwff/LAT6/denois/rep-seqs.qza \
+  --i-table /data/songwff/LAT6/denois/filtered-table.qza \
+  --o-filtered-data /data/songwff/LAT6/denois/filtered-rep-seqs.qza
+
+time qiime feature-table tabulate-seqs \
+  --i-data /data/songwff/LAT6/denois/filtered-rep-seqs.qza \
+  --o-visualization /data/songwff/LAT6/denois/filtered-rep-seqs.qzv
+
+time qiime tools export \
+  --input-path /data/songwff/LAT6/denois/filtered-table.qza \
+  --output-path /data/songwff/LAT6/denois/phyloseq
+
+biom convert \
+  -i /data/songwff/LAT6/denois/phyloseq/feature-table.biom \
+  -o /data/songwff/LAT6/denois/phyloseq/otu_table.tsv \
+  --to-tsv
+sed -i '1d' /data/songwff/LAT6/denois/phyloseq/otu_table.tsv
+sed -i 's/#OTU ID/ASV/' /data/songwff/LAT6/denois/phyloseq/otu_table.tsv
+
+
+R
+install.packages('pacman')
+library(pacman)
+pacman::p_load(tidyverse,magrittr,stringr)
+otu <- "/data/songwff/LAT6/denois/phyloseq/otu_table.tsv" %>%
+  read.delim(check.names = FALSE,header = T,sep="\t")
+rown <- paste0("ASV",seq_len(nrow(otu)))
+otu[,1] <- rown
+colnames(otu)[1] <- paste0("asv",colnames(data)[1])
+write.table (otu,file ="/data/songwff/LAT6/denois/phyloseq/otu_table.txt", sep ="\t", quote=F, row.names = F)  
+q() 
+n 
+
+
+biom convert -i /data/songwff/LAT6/denois/phyloseq/otu_table.txt -o /data/songwff/LAT6/denois/phyloseq/feature-table.biom --to-hdf5 --table-type="OTU table"
+
+time qiime tools import \
+  --input-path /data/songwff/LAT6/denois/phyloseq/feature-table.biom \
+  --type 'FeatureTable[Frequency]' \
+  --input-format BIOMV210Format \
+  --output-path /data/songwff/LAT6/denois/ASVtable.qza
+
+time qiime tools export \
+  --input-path /data/songwff/LAT6/denois/filtered-rep-seqs.qza \
+  --output-path /data/songwff/LAT6/denois/phyloseq
+
+less /data/songwff/LAT6/denois/phyloseq/dna-sequences.fasta |paste - -|sed '1i ASVID,seq' > /data/songwff/LAT6/denois/phyloseq/rep.fa
+
+R
+library(pacman)
+pacman::p_load(tidyverse,magrittr,stringr)
+rep <- "/data/songwff/LAT6/denois/phyloseq/rep.fa" %>%
+  read.delim(check.names = FALSE, row.names = 1) %>%
+  set_rownames(paste0(">ASV", seq_len(nrow(.))))
+write.table (rep,file ="/data/songwff/LAT6/denois/phyloseq/rep.xls", sep ="\t", row.names = T)
+q() 
+n
+
+less /data/songwff/LAT6/denois/phyloseq/rep.xls|sed '1d'|sed 's/"//g'|\
+sed 's/\r//g'|tr "\t" "\n" > /data/songwff/LAT6/denois/phyloseq/rep-seqs.fasta
+
+time qiime tools import \
+  --type 'FeatureData[Sequence]' \
+  --input-path /data/songwff/LAT6/denois/phyloseq/rep-seqs.fasta \
+  --output-path /data/songwff/LAT6/denois/ASVseqs.qza
+
+time qiime feature-table summarize \
+  --i-table /data/songwff/LAT6/denois/ASVtable.qza \
+  --o-visualization /data/songwff/LAT6/denois/ASVtable.qzv \
+  --m-sample-metadata-file /data/songwff/LAT6/metadata.txt
+
+time qiime feature-table tabulate-seqs \
+  --i-data /data/songwff/LAT6/denois/ASVseqs.qza \
+  --o-visualization /data/songwff/LAT6/denois/ASVseqs.qzv
+
+time qiime feature-table rarefy  \
+  --i-table /data/songwff/LAT6/denois/ASVtable.qza  \
+  --p-sampling-depth 60063  \
+  --o-rarefied-table /data/songwff/LAT6/denois/rarefied_ASVtable.qza
+
+time qiime feature-table summarize \
+  --i-table /data/songwff/LAT6/denois/rarefied_ASVtable.qza \
+  --o-visualization /data/songwff/LAT6/denois/rarefied_ASVtable.qzv \
+  --m-sample-metadata-file /data/songwff/LAT6/metadata.txt
+
+time qiime feature-table filter-seqs \
+  --i-data /data/songwff/LAT6/denois/ASVseqs.qza \
+  --i-table /data/songwff/LAT6/denois/rarefied_ASVtable.qza \
+  --o-filtered-data /data/songwff/LAT6/denois/rarefied_ASVseqs.qza
+
+time qiime feature-table tabulate-seqs \
+  --i-data /data/songwff/LAT6/denois/rarefied_ASVseqs.qza \
+  --o-visualization /data/songwff/LAT6/denois/rarefied_ASVseqs.qzv
+
+time qiime tools export \
+  --input-path /data/songwff/LAT6/denois/rarefied_ASVtable.qza \
+  --output-path /data/songwff/LAT6/denois/rarefied_ASVtable
+
+biom convert \
+  -i /data/songwff/LAT6/denois/rarefied_ASVtable/feature-table.biom \
+  -o /data/songwff/LAT6/denois/rarefied_ASVtable/otu_table.tsv \
+  --to-tsv
+sed -i '1d' /data/songwff/LAT6/denois/rarefied_ASVtable/otu_table.tsv
+sed -i 's/#OTU ID/ASV/' /data/songwff/LAT6/denois/rarefied_ASVtable/otu_table.tsv
+
+
+mkdir /data/songwff/LAT6/taxonomy
+
+time qiime feature-classifier extract-reads \
+  --i-sequences /data/songwff/database/silva-138-99-seqs.qza \
+  --p-f-primer CCTAYGGGRBGCASCAG \
+  --p-r-primer GGACTACNNGGGTATCTAAT \
+  --p-trunc-len 120 \
+  --p-min-length 100 \
+  --p-max-length 400 \
+  --o-reads /data/songwff/LAT6/taxonomy/silva-138-99.qza
+
+time qiime feature-classifier fit-classifier-naive-bayes \
+  --i-reference-reads  /data/songwff/LAT6/taxonomy/silva-138-99.qza \
+  --i-reference-taxonomy  /data/songwff/database/silva-138-99-tax.qza \
+  --o-classifier /data/songwff/LAT6/taxonomy/silva138_classifier.qza
+
+time qiime feature-classifier classify-sklearn \
+  --i-classifier /data/songwff/LAT6/taxonomy/silva138_classifier.qza \
+  --i-reads /data/songwff/LAT6/denois/ASVseqs.qza \
+  --o-classification /data/songwff/LAT6/taxonomy/taxonomy.qza \
+  --p-n-jobs 4 \
+  --verbose
+
+time qiime tools export \
+  --input-path /data/songwff/LAT6/taxonomy/taxonomy.qza \
+  --output-path /data/songwff/LAT6/taxonomy/taxonomy
+
+
+time qiime metadata tabulate \
+  --m-input-file /data/songwff/LAT6/taxonomy/taxonomy.qza \
+  --o-visualization /data/songwff/LAT6/taxonomy/taxonomy.qzv
+
+mkdir  /data/songwff/LAT6/tree
+time qiime phylogeny align-to-tree-mafft-fasttree \
+  --i-sequences /data/songwff/LAT6/denois/ASVseqs.qza \
+  --o-alignment /data/songwff/LAT6/tree/aligned-rep-seqs.qza \
+  --o-masked-alignment /data/songwff/LAT6/tree/masked-aligned-rep-seqs.qza \
+  --o-tree /data/songwff/LAT6/tree/unrooted-tree.qza \
+  --o-rooted-tree /data/songwff/LAT6/tree/rooted-tree.qza \
+  --p-n-threads 8
+
+time qiime tools export \
+  --input-path /data/songwff/LAT6/tree/rooted-tree.qza \
+  --output-path /data/songwff/LAT6/tree/rooted-tree
+time qiime tools export \
+  --input-path /data/songwff/LAT6/tree/unrooted-tree.qza \
+  --output-path /data/songwff/LAT6/tree/unrooted-tree
+time qiime tools export \
+  --input-path /data/songwff/LAT6/tree/masked-aligned-rep-seqs.qza \
+  --output-path /data/songwff/LAT6/tree/masked-aligned-rep-seqs
+time qiime tools export \
+  --input-path /data/songwff/LAT6/tree/aligned-rep-seqs.qza \
+  --output-path /data/songwff/LAT6/tree/aligned-rep-seqs
+
+time qiime diversity core-metrics-phylogenetic \
+--i-phylogeny /data/songwff/LAT6/tree/rooted-tree.qza \
+--i-table /data/songwff/LAT6/denois/rarefied_ASVtable.qza  \
+--p-sampling-depth 60063  \
+--m-metadata-file /data/songwff/LAT6/metadata.txt \
+--output-dir /data/songwff/LAT6/core-metrics-results \
+
+time qiime taxa collapse \
+--i-table /data/songwff/LAT6/denois/rarefied_ASVtable.qza \
+--i-taxonomy /data/songwff/LAT6/taxonomy/taxonomy.qza \
+--p-level 6 \
+--p-threads $SLURM_CPUS_PER_TASK \
+--o-collapsed-table /data/songwff/LAT6/taxonomy/feature-table-class6.qza 
+
+time qiime tools export \
+  --input-path /data/songwff/LAT6/taxonomy/feature-table-class6.qza \
+  --output-path /data/songwff/LAT6/taxonomy/feature-table-class6
+biom convert -i /data/songwff/LAT6/taxonomy/feature-table-class6/feature-table.biom -o /data/songwff/LAT6/taxonomy/feature-table-class6/table6.tsv --to-tsv 
+
+time qiime taxa collapse \
+--i-table /data/songwff/LAT6/denois/rarefied_ASVtable.qza \
+--i-taxonomy /data/songwff/LAT6/taxonomy/taxonomy.qza \
+--p-level 2 \
+--o-collapsed-table /data/songwff/LAT6/taxonomy/feature-table-class2.qza 
+time qiime tools export \
+  --input-path /data/songwff/LAT6/taxonomy/feature-table-class2.qza \
+  --output-path /data/songwff/LAT6/taxonomy/feature-table-class2
+biom convert -i /data/songwff/LAT6/taxonomy/feature-table-class2/feature-table.biom -o /data/songwff/LAT6/taxonomy/feature-table-class2/table2.tsv --to-tsv 
+
+time qiime taxa collapse \
+--i-table /data/songwff/LAT6/denois/rarefied_ASVtable.qza \
+--i-taxonomy /data/songwff/LAT6/taxonomy/taxonomy.qza \
+--p-level 3 \
+--p-threads $SLURM_CPUS_PER_TASK \
+--o-collapsed-table /data/songwff/LAT6/taxonomy/feature-table-class3.qza 
+time qiime tools export \
+  --input-path /data/songwff/LAT6/taxonomy/feature-table-class3.qza \
+  --output-path /data/songwff/LAT6/taxonomy/feature-table-class3
+biom convert -i /data/songwff/LAT6/taxonomy/feature-table-class3/feature-table.biom -o /data/songwff/LAT6/taxonomy/feature-table-class3/table3.tsv --to-tsv 
+
+mkdir /data/songwff/LAT6/bar-plot
+time qiime taxa barplot \
+--i-table /data/songwff/LAT6/denois/rarefied_ASVtable.qza \
+--i-taxonomy /data/songwff/LAT6/taxonomy/taxonomy.qza \
+--m-metadata-file /data/songwff/LAT6/metadata.txt \
+--o-visualization /data/songwff/LAT6/bar-plot/rarefied_taxa-bar-plots.qzv 
